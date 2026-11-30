@@ -24,7 +24,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
 
-import com.mojang.datafixers.Dynamic;
+import com.mojang.serialization.Dynamic;
 
 import cpw.mods.modlauncher.api.INameMappingService;
 import zone.moddev.mc.modernmetals.ModernMetals;
@@ -58,8 +58,8 @@ import net.minecraft.state.properties.StairsShape;
 import net.minecraft.util.Direction;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.datafix.fixes.BlockStateFlatteningMap;
-import net.minecraft.world.storage.SaveHandler;
-import net.minecraft.world.storage.WorldInfo;
+import net.minecraft.world.storage.SaveFormat.LevelSave;
+import net.minecraft.world.storage.IServerConfiguration;
 import net.minecraftforge.fml.WorldPersistenceHooks;
 import net.minecraftforge.fml.common.ObfuscationReflectionHelper;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -95,8 +95,9 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
             CompoundNBT persisted = root.getCompound(SAVE_KEY);
             if (persisted.contains("minecraft:blocks", 10)) legacy = persisted;
             installRegistry(world, legacy);
-            if (savedRegistry == null) return;
-            if (migrateLegacyItems(root.getCompound("Data").getCompound("Player"))) {
+            CompoundNBT playerData = root.getCompound("Data").getCompound("Player");
+            boolean changed = savedRegistry != null && migrateLegacyItems(playerData);
+            if (upgradeWallStates(playerData) > 0 || changed) {
                 writeWithBackup(levelDat, root);
             }
             File[] players = new File(world, "playerdata").listFiles((dir, name) -> name.endsWith(".dat"));
@@ -104,7 +105,8 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
                 for (File player : players) {
                     try (FileInputStream playerInput = new FileInputStream(player)) {
                         CompoundNBT data = CompressedStreamTools.readCompressed(playerInput);
-                        if (migrateLegacyItems(data)) writeWithBackup(player, data);
+                        boolean itemsChanged = savedRegistry != null && migrateLegacyItems(data);
+                        if (upgradeWallStates(data) > 0 || itemsChanged) writeWithBackup(player, data);
                     }
                 }
             }
@@ -116,14 +118,55 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
     @Override public String getModId() { return SAVE_KEY; }
 
     @Override
-    public CompoundNBT getDataForWriting(SaveHandler handler, WorldInfo info) {
-        if (savedRegistry == null || !sameWorld(handler.getWorldDirectory())) return new CompoundNBT();
+    public CompoundNBT getDataForWriting(LevelSave handler, IServerConfiguration info) {
+        if (savedRegistry == null || !sameWorld(handler.getWorldDir().toFile())) return new CompoundNBT();
         return savedRegistry.copy();
     }
 
     @Override
-    public void readData(SaveHandler handler, WorldInfo info, CompoundNBT tag) {
+    public void readData(LevelSave handler, IServerConfiguration info, CompoundNBT tag) {
         // prepareLegacyWorld installs the table before Forge reaches this callback.
+    }
+
+    /** Vanilla's 1.16 wall fixer only recognises its own block IDs. */
+    private static int upgradeWallProperties(CompoundNBT properties) {
+        int changed = 0;
+        for (String direction : new String[]{"north", "east", "south", "west"}) {
+            String value = properties.getString(direction);
+            if ("true".equals(value) || "false".equals(value)) {
+                properties.putString(direction, "true".equals(value) ? "low" : "none");
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    private static boolean isModernMetalsWall(String name) {
+        return name.startsWith("modernmetals:") && name.endsWith("_wall");
+    }
+
+    private static int upgradeWallCompound(CompoundNBT compound) {
+        int changed = 0;
+        if (isModernMetalsWall(compound.getString("Name")) && compound.contains("Properties", 10)) {
+            changed += upgradeWallProperties(compound.getCompound("Properties"));
+        }
+        if (isModernMetalsWall(compound.getString("id")) && compound.contains("tag", 10)) {
+            CompoundNBT tag = compound.getCompound("tag");
+            if (tag.contains("BlockStateTag", 10)) changed += upgradeWallProperties(tag.getCompound("BlockStateTag"));
+        }
+        return changed;
+    }
+
+    private static int upgradeWallStates(INBT value) {
+        int changed = 0;
+        if (value instanceof CompoundNBT) {
+            CompoundNBT compound = (CompoundNBT) value;
+            changed += upgradeWallCompound(compound);
+            for (String key : compound.getAllKeys()) changed += upgradeWallStates(compound.get(key));
+        } else if (value instanceof ListNBT) {
+            for (INBT child : (ListNBT) value) changed += upgradeWallStates(child);
+        }
+        return changed;
     }
 
     private static boolean sameWorld(File world) {
@@ -158,7 +201,7 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
             for (int meta = 0; meta < 16; meta++) {
                 BlockState state = legacyState(block, path, meta);
                 ownedStates.put((numeric << 4) | meta,
-                        BlockStateFlatteningMap.makeDynamic(NBTUtil.writeBlockState(state).toString()));
+                        BlockStateFlatteningMap.parse(NBTUtil.writeBlockState(state).toString()));
             }
         }
         itemIds.putAll(ownedIds(registries.getCompound("minecraft:items")));
@@ -213,9 +256,10 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
     }
 
     public static synchronized void prepareLegacyChunk(CompoundNBT root) {
-        if (root == null || savedRegistry == null || root.getInt("DataVersion") >= 1451
-                || !root.contains("Level", 10)) return;
+        if (root == null || !root.contains("Level", 10)) return;
         CompoundNBT level = root.getCompound("Level");
+        if (root.getInt("DataVersion") < 2527) upgradeWallStates(level);
+        if (savedRegistry == null || root.getInt("DataVersion") >= 1451) return;
         migrateLegacyItems(level);
         // An unpopulated source chunk can contain a player's only chest or placed block.
         level.putBoolean("TerrainPopulated", true);
@@ -239,7 +283,9 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
             net.minecraft.util.math.BlockPos pos) {
         Map<Integer, Set<Long>> chunks = existingChunks;
         if (chunks.isEmpty()) return false;
-        Set<Long> dimension = chunks.get(region.getDimension().getType().getId());
+        net.minecraft.util.RegistryKey<net.minecraft.world.World> key = region.getLevel().dimension();
+        Set<Long> dimension = chunks.get(key == net.minecraft.world.World.OVERWORLD ? 0
+                : key == net.minecraft.world.World.NETHER ? -1 : key == net.minecraft.world.World.END ? 1 : Integer.MIN_VALUE);
         return dimension != null && ((LongSet) dimension).contains(chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
     }
 
@@ -284,7 +330,7 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
 
     private static Map<Integer, Set<Long>> readChunkIndex(CompoundNBT index) {
         Map<Integer, Set<Long>> result = new HashMap<>();
-        for (String dimension : index.keySet()) {
+        for (String dimension : index.getAllKeys()) {
             Set<Long> chunks = new LongOpenHashSet();
             for (long chunk : index.getLongArray(dimension)) chunks.add(chunk);
             result.put(Integer.valueOf(dimension), chunks);
@@ -311,7 +357,7 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
                 changed = true;
             }
             if (compound.contains("Count", 99)) changed |= migrateStack(compound, id);
-            for (String key : new ArrayList<>(compound.keySet())) {
+            for (String key : new ArrayList<>(compound.getAllKeys())) {
                 changed |= migrateLegacyItems(compound.get(key));
             }
         } else if (value instanceof ListNBT) {
@@ -376,41 +422,41 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
     }
 
     static BlockState legacyState(Block block, String path, int meta) {
-        BlockState state = block.getDefaultState();
-        if (block instanceof PlateBlock) return state.with(PlateBlock.FACING, Direction.byIndex(meta));
-        if (path.startsWith("double_") && block instanceof SlabBlock) return state.with(SlabBlock.TYPE, SlabType.DOUBLE);
-        if (block instanceof SlabBlock) return state.with(SlabBlock.TYPE,
+        BlockState state = block.defaultBlockState();
+        if (block instanceof PlateBlock) return state.setValue(PlateBlock.FACING, Direction.from3DDataValue(meta));
+        if (path.startsWith("double_") && block instanceof SlabBlock) return state.setValue(SlabBlock.TYPE, SlabType.DOUBLE);
+        if (block instanceof SlabBlock) return state.setValue(SlabBlock.TYPE,
                 (meta & 8) == 0 ? SlabType.BOTTOM : SlabType.TOP);
         if (block instanceof StairsBlock) {
-            Direction facing = Direction.byIndex(5 - (meta & 3));
-            return state.with(StairsBlock.FACING, facing)
-                    .with(StairsBlock.HALF, (meta & 4) == 0 ? Half.BOTTOM : Half.TOP)
-                    .with(StairsBlock.SHAPE, StairsShape.STRAIGHT)
-                    .with(StairsBlock.WATERLOGGED, Boolean.FALSE);
+            Direction facing = Direction.from3DDataValue(5 - (meta & 3));
+            return state.setValue(StairsBlock.FACING, facing)
+                    .setValue(StairsBlock.HALF, (meta & 4) == 0 ? Half.BOTTOM : Half.TOP)
+                    .setValue(StairsBlock.SHAPE, StairsShape.STRAIGHT)
+                    .setValue(StairsBlock.WATERLOGGED, Boolean.FALSE);
         }
         if (block instanceof DoorBlock) {
             if ((meta & 8) != 0) {
-                return state.with(DoorBlock.HALF, DoubleBlockHalf.UPPER)
-                        .with(DoorBlock.HINGE, (meta & 1) != 0 ? DoorHingeSide.RIGHT : DoorHingeSide.LEFT)
-                        .with(DoorBlock.POWERED, Boolean.valueOf((meta & 2) != 0));
+                return state.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER)
+                        .setValue(DoorBlock.HINGE, (meta & 1) != 0 ? DoorHingeSide.RIGHT : DoorHingeSide.LEFT)
+                        .setValue(DoorBlock.POWERED, Boolean.valueOf((meta & 2) != 0));
             }
-            return state.with(DoorBlock.HALF, DoubleBlockHalf.LOWER)
-                    .with(DoorBlock.FACING, Direction.byHorizontalIndex(meta & 3).rotateYCCW())
-                    .with(DoorBlock.OPEN, Boolean.valueOf((meta & 4) != 0));
+            return state.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
+                    .setValue(DoorBlock.FACING, Direction.from2DDataValue(meta & 3).getCounterClockWise())
+                    .setValue(DoorBlock.OPEN, Boolean.valueOf((meta & 4) != 0));
         }
         if (block instanceof TrapDoorBlock) {
             Direction[] facing = { Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST };
-            return state.with(HorizontalBlock.HORIZONTAL_FACING, facing[meta & 3])
-                    .with(TrapDoorBlock.OPEN, Boolean.valueOf((meta & 4) != 0))
-                    .with(TrapDoorBlock.HALF, (meta & 8) == 0 ? Half.BOTTOM : Half.TOP)
-                    .with(TrapDoorBlock.POWERED, Boolean.FALSE)
-                    .with(TrapDoorBlock.WATERLOGGED, Boolean.FALSE);
+            return state.setValue(HorizontalBlock.FACING, facing[meta & 3])
+                    .setValue(TrapDoorBlock.OPEN, Boolean.valueOf((meta & 4) != 0))
+                    .setValue(TrapDoorBlock.HALF, (meta & 8) == 0 ? Half.BOTTOM : Half.TOP)
+                    .setValue(TrapDoorBlock.POWERED, Boolean.FALSE)
+                    .setValue(TrapDoorBlock.WATERLOGGED, Boolean.FALSE);
         }
         if (block instanceof AbstractButtonBlock) return attachedState(state, meta, AbstractButtonBlock.POWERED);
         if (block instanceof LeverBlock) return legacyLeverState(state, meta);
-        if (block instanceof PressurePlateBlock) return state.with(PressurePlateBlock.POWERED,
+        if (block instanceof PressurePlateBlock) return state.setValue(PressurePlateBlock.POWERED,
                 Boolean.valueOf(meta > 0));
-        if (block instanceof FlowingFluidBlock) return state.with(FlowingFluidBlock.LEVEL,
+        if (block instanceof FlowingFluidBlock) return state.setValue(FlowingFluidBlock.LEVEL,
                 Integer.valueOf(Math.min(15, meta)));
         return state;
     }
@@ -429,9 +475,9 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
         AttachFace face = oldFacing == Direction.DOWN ? AttachFace.CEILING
                 : oldFacing == Direction.UP ? AttachFace.FLOOR : AttachFace.WALL;
         Direction horizontal = oldFacing.getAxis().isHorizontal() ? oldFacing : Direction.NORTH;
-        return state.with(HorizontalFaceBlock.FACE, face)
-                .with(HorizontalBlock.HORIZONTAL_FACING, horizontal)
-                .with(powered, Boolean.valueOf((meta & 8) != 0));
+        return state.setValue(HorizontalFaceBlock.FACE, face)
+                .setValue(HorizontalBlock.FACING, horizontal)
+                .setValue(powered, Boolean.valueOf((meta & 8) != 0));
     }
 
     private static BlockState legacyLeverState(BlockState state, int meta) {
@@ -449,9 +495,9 @@ public final class LegacyWorldDataHook implements WorldPersistenceHooks.WorldPer
             horizontal = new Direction[] { Direction.NORTH, Direction.EAST, Direction.WEST,
                     Direction.SOUTH, Direction.NORTH }[orientation];
         }
-        return state.with(HorizontalFaceBlock.FACE, face)
-                .with(HorizontalBlock.HORIZONTAL_FACING, horizontal)
-                .with(LeverBlock.POWERED, Boolean.valueOf((meta & 8) != 0));
+        return state.setValue(HorizontalFaceBlock.FACE, face)
+                .setValue(HorizontalBlock.FACING, horizontal)
+                .setValue(LeverBlock.POWERED, Boolean.valueOf((meta & 8) != 0));
     }
 
     private static Map<String, String> vanillaBlockEntityIds() {

@@ -15,13 +15,13 @@ public final class MoltenMetalBlock extends FlowingFluidBlock {
     }
 
     @Override
-    public void onEntityCollision(BlockState state, World world, BlockPos pos, Entity entity) {
-        super.onEntityCollision(state, world, pos, entity);
-        if (!world.isRemote && entity instanceof LivingEntity && !entity.isImmuneToFire()
+    public void entityInside(BlockState state, World world, BlockPos pos, Entity entity) {
+        super.entityInside(state, world, pos, entity);
+        if (!world.isClientSide && entity instanceof LivingEntity && !entity.fireImmune()
                 && !entity.isInLava()
-                && entity.getBoundingBox().minY < pos.getY() + state.getFluidState().getActualHeight(world, pos)) {
-            entity.attackEntityFrom(DamageSource.LAVA, 4.0F);
-            entity.setFire(15);
+                && entity.getBoundingBox().minY < pos.getY() + state.getFluidState().getHeight(world, pos)) {
+            entity.hurt(DamageSource.LAVA, 4.0F);
+            entity.setSecondsOnFire(15);
         }
     }
 }

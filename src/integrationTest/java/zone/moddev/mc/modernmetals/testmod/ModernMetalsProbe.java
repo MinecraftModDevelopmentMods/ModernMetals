@@ -32,7 +32,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.registry.Registry;
 import net.minecraft.world.GameType;
-import net.minecraft.world.dimension.DimensionType;
+import net.minecraft.world.World;
 import net.minecraft.world.server.ServerWorld;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
@@ -58,7 +58,7 @@ public final class ModernMetalsProbe {
         MinecraftServer server=event.getServer();
         JsonObject receipt=new JsonObject();
         try {
-            ServerWorld world=server.getWorld(DimensionType.OVERWORLD);
+            ServerWorld world=server.getLevel(World.OVERWORLD);
             require(MaterialCatalogue.ALL.size()==21,"All materials registered");
             if(Boolean.getBoolean("modernmetalsprobe.upgrade")){
                 checks+=WorldUpgradeChecks.run(server,world);
@@ -80,7 +80,7 @@ public final class ModernMetalsProbe {
             receipt.addProperty("baseMetals",ModList.get().isLoaded("basemetals"));
             receipt.addProperty("fantasy",ContentPolicy.active().mode().serializedName());
             try{Files.write(Paths.get("modernmetals-probe.json"),receipt.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(Exception failure){throw new RuntimeException(failure);}
-            server.initiateShutdown(false);
+            server.halt(false);
         }
     }
     private void registryAndLoot(ServerWorld world){
@@ -88,48 +88,48 @@ public final class ModernMetalsProbe {
             String name=entry.getKey();Block block=entry.getValue().get();
             require(block.getRegistryName().equals(id(name)),"Stable block ID "+name);
             if(ModContent.fluids().containsKey(name))continue;
-            BlockState state=block.getDefaultState();
-            if(block instanceof DoorBlock)state=state.with(DoorBlock.HALF,DoubleBlockHalf.LOWER);
+            BlockState state=block.defaultBlockState();
+            if(block instanceof DoorBlock)state=state.setValue(DoorBlock.HALF,DoubleBlockHalf.LOWER);
             List<ItemStack> drops=Block.getDrops(state,world,new BlockPos(128,100,128),null,FakePlayerFactory.getMinecraft(world),new ItemStack(Items.DIAMOND_PICKAXE));
             require(drops.size()==1&&drops.get(0).getItem()==block.asItem()&&drops.get(0).getCount()==1,"Block loot "+name+" "+drops);
             if(block instanceof SlabBlock){
-                drops=Block.getDrops(state.with(SlabBlock.TYPE,SlabType.DOUBLE),world,new BlockPos(128,100,128),null,FakePlayerFactory.getMinecraft(world),new ItemStack(Items.DIAMOND_PICKAXE));
+                drops=Block.getDrops(state.setValue(SlabBlock.TYPE,SlabType.DOUBLE),world,new BlockPos(128,100,128),null,FakePlayerFactory.getMinecraft(world),new ItemStack(Items.DIAMOND_PICKAXE));
                 require(drops.size()==1&&drops.get(0).getCount()==2,"Double slab yield "+name);
             }
         }
-        require(item("galvanizedsteel_pickaxe").canHarvestBlock(Blocks.DIAMOND_ORE.getDefaultState()),"Galvanized steel remains iron tier");
+        require(item("galvanizedsteel_pickaxe").isCorrectToolForDrops(Blocks.DIAMOND_ORE.defaultBlockState()),"Galvanized steel remains iron tier");
     }
     private void recipes(MinecraftServer server,ServerWorld world){
         int books=0,crushing=0;
         for(IRecipe<?> recipe:server.getRecipeManager().getRecipes()){
             if(!recipe.getId().getNamespace().equals("modernmetals"))continue;
             if(recipe.getType().toString().endsWith(":crushing")){crushing++;continue;}
-            if(recipe.isDynamic())continue;
-            require(server.getAdvancementManager().getAdvancement(id("recipes/"+recipe.getId().getPath()))!=null,"Book advancement "+recipe.getId());books++;
+            if(recipe.isSpecial())continue;
+            require(server.getAdvancements().getAdvancement(id("recipes/"+recipe.getId().getPath()))!=null,"Book advancement "+recipe.getId());books++;
         }
         require(books>200,"Complete eligible recipe book");require(crushing>50,"Complete shared crushing contributions");
         for(String name:new String[]{"titanium","galvanizedsteel","stainlesssteel","nichrome","aluminumbrass"}){
-            boolean exists=server.getRecipeManager().getRecipe(id(name+"_blend_base")).isPresent();
+            boolean exists=server.getRecipeManager().byKey(id(name+"_blend_base")).isPresent();
             require(exists==(name.equals("titanium")||ModList.get().isLoaded("basemetals")),"Optional alloy loading "+name);
         }
-        IRecipe<?> titanium=server.getRecipeManager().getRecipe(id("titanium_blend_base")).get();
-        CraftingInventory input=new CraftingInventory(new Container(null,-1){@Override public boolean canInteractWith(net.minecraft.entity.player.PlayerEntity player){return false;}},2,1);
-        input.setInventorySlotContents(0,item("rutile_powder"));input.setInventorySlotContents(1,item("magnesium_powder"));
+        IRecipe<?> titanium=server.getRecipeManager().byKey(id("titanium_blend_base")).get();
+        CraftingInventory input=new CraftingInventory(new Container(null,-1){@Override public boolean stillValid(net.minecraft.entity.player.PlayerEntity player){return false;}},2,1);
+        input.setItem(0,item("rutile_powder"));input.setItem(1,item("magnesium_powder"));
         require(((IRecipe) titanium).matches(input,world),"Rutile and magnesium make titanium");
-        require(titanium.getRecipeOutput().getCount()==1,"Titanium blend yield");
-        for(String form:new String[]{"powder","smallpowder"})require(server.getRecipeManager().getRecipe(id("blasting/beryllium_"+form)).isPresent(),"Blast furnace processes "+form);
+        require(titanium.getResultItem().getCount()==1,"Titanium blend yield");
+        for(String form:new String[]{"powder","smallpowder"})require(server.getRecipeManager().byKey(id("blasting/beryllium_"+form)).isPresent(),"Blast furnace processes "+form);
         Inventory coal=new Inventory(new ItemStack(Items.COAL));int owners=0;
         for(IRecipe<?> recipe:server.getRecipeManager().getRecipes())if(recipe.getType().toString().endsWith(":crushing")&&((IRecipe)recipe).matches(coal,world)){owners++;require(recipe.getId().getNamespace().equals(ModList.get().isLoaded("basemetals")?"basemetals":"modernmetals"),"Coal owner");}
         require(owners==1,"Exactly one coal crushing match");
     }
     private void furnace(ServerWorld world){
-        BlockPos pos=new BlockPos(130,100,130);world.setBlockState(pos,Blocks.AIR.getDefaultState(),3);world.setBlockState(pos,Blocks.FURNACE.getDefaultState(),3);
-        FurnaceTileEntity furnace=(FurnaceTileEntity)world.getTileEntity(pos);furnace.setInventorySlotContents(1,new ItemStack(Items.COAL,8));
+        BlockPos pos=new BlockPos(130,100,130);world.setBlock(pos,Blocks.AIR.defaultBlockState(),3);world.setBlock(pos,Blocks.FURNACE.defaultBlockState(),3);
+        FurnaceTileEntity furnace=(FurnaceTileEntity)world.getBlockEntity(pos);furnace.setItem(1,new ItemStack(Items.COAL,8));
         for(int operation=0;operation<2;operation++){
-            furnace.setInventorySlotContents(0,item("galvanizedsteel_axe"));
+            furnace.setItem(0,item("galvanizedsteel_axe"));
             for(int tick=0;tick<240;tick++)furnace.tick();
-            require(furnace.getStackInSlot(2).getItem()==ModContent.item("galvanizedsteel_ingot").get(),"Recycling output item");
-            require(furnace.getStackInSlot(2).getCount()==3*(operation+1),"Furnace retains every recycled ingot");
+            require(furnace.getItem(2).getItem()==ModContent.item("galvanizedsteel_ingot").get(),"Recycling output item");
+            require(furnace.getItem(2).getCount()==3*(operation+1),"Furnace retains every recycled ingot");
         }
     }
     private void discovery(MinecraftServer server,ServerWorld world){
@@ -138,9 +138,9 @@ public final class ModernMetalsProbe {
                 new GameProfile(UUID.randomUUID(),"ModernDiscovery"),new net.minecraft.server.management.PlayerInteractionManager(world));
         player.connection=new net.minecraft.network.play.ServerPlayNetHandler(server,
                 new net.minecraft.network.NetworkManager(net.minecraft.network.PacketDirection.SERVERBOUND),player);
-        player.inventory.setInventorySlotContents(0,item("beryllium_powder"));
+        player.inventory.setItem(0,item("beryllium_powder"));
         RecipeDiscovery.discover(player);
-        IRecipe<?> recipe=server.getRecipeManager().getRecipe(id("smelting/beryllium_powder")).get();
-        require(player.getRecipeBook().isUnlocked(recipe),"Held beryllium powder discovers furnace recipe");
+        IRecipe<?> recipe=server.getRecipeManager().byKey(id("smelting/beryllium_powder")).get();
+        require(player.getRecipeBook().contains(recipe),"Held beryllium powder discovers furnace recipe");
     }
 }

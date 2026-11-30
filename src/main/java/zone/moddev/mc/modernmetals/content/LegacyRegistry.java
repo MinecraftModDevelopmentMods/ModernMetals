@@ -27,5 +27,5 @@ final class LegacyRegistry {
 
     private LegacyRegistry() {}
 
-    static boolean containsItem(String id) { return ITEMS.contains(id); }
+    static boolean has(String id) { return ITEMS.contains(id); }
 }

@@ -1,7 +1,7 @@
 package zone.moddev.mc.modernmetals.recipe;
 
 import com.google.gson.JsonObject;
-import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagCollectionManager;
 import net.minecraft.util.JSONUtils;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.common.crafting.CraftingHelper;
@@ -15,13 +15,15 @@ public final class NonEmptyTagCondition implements ICondition {
     private NonEmptyTagCondition(ResourceLocation tag) { this.tag = tag; }
     @Override public ResourceLocation getID() { return ID; }
     @Override public boolean test() {
-        net.minecraft.tags.Tag<net.minecraft.item.Item> values = ItemTags.getCollection().get(tag);
-        return values != null && !values.getAllElements().isEmpty();
+        // Forge loads recipes after preparing the new tag collection, before rebinding ItemTags.
+        net.minecraft.tags.ITag<net.minecraft.item.Item> values =
+                TagCollectionManager.getInstance().getItems().getTag(tag);
+        return values != null && !values.getValues().isEmpty();
     }
     public static void register() { CraftingHelper.register(new Serializer()); }
     private static final class Serializer implements IConditionSerializer<NonEmptyTagCondition> {
         @Override public ResourceLocation getID() { return ID; }
         @Override public void write(JsonObject json, NonEmptyTagCondition condition) { json.addProperty("tag", condition.tag.toString()); }
-        @Override public NonEmptyTagCondition read(JsonObject json) { return new NonEmptyTagCondition(new ResourceLocation(JSONUtils.getString(json,"tag"))); }
+        @Override public NonEmptyTagCondition read(JsonObject json) { return new NonEmptyTagCondition(new ResourceLocation(JSONUtils.getAsString(json,"tag"))); }
     }
 }

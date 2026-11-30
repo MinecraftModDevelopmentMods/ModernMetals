@@ -29,7 +29,7 @@ final class StackChecks {
                 ResourceLocation type = Registry.RECIPE_TYPE.getKey(recipe.getType());
                 if (!namespace.equals(recipe.getId().getNamespace()) || !"crushing".equals(type.getPath())) continue;
                 require(owner.equals(type.getNamespace()), "Wrong shared crusher for " + recipe.getId());
-                require(recipe.getType() == Registry.RECIPE_TYPE.getOrDefault(new ResourceLocation(owner, "crushing")),
+                require(recipe.getType() == Registry.RECIPE_TYPE.get(new ResourceLocation(owner, "crushing")),
                         "Separate recipe-type instance for " + recipe.getId());
                 recipes++; checks++;
             }
@@ -37,7 +37,7 @@ final class StackChecks {
             ResourceLocation oreId = new ResourceLocation(namespace, namespace.equals("basegems") ? "jasper_ore" : "salt_ore");
             Block block = ForgeRegistries.BLOCKS.getValue(oreId);
             BlockPos pos = new BlockPos(220, 130, namespace.equals("basegems") ? 220 : 224);
-            world.setBlockState(pos, block.getDefaultState(), 3);
+            world.setBlock(pos, block.defaultBlockState(), 3);
             Inventory input = new Inventory(new ItemStack(block));
             List<IRecipe> matches = new ArrayList<>();
             for (IRecipe recipe : server.getRecipeManager().getRecipes()) {
@@ -45,27 +45,27 @@ final class StackChecks {
                 if ("crushing".equals(type.getPath()) && recipe.matches(input, world)) matches.add(recipe);
             }
             require(matches.size() == 1, "Ambiguous ore crushing " + oreId + ": " + matches.size());
-            ItemStack expected = matches.get(0).getRecipeOutput();
+            ItemStack expected = matches.get(0).getResultItem();
             net.minecraft.entity.player.ServerPlayerEntity player = new net.minecraft.entity.player.ServerPlayerEntity(
                     server, world, new com.mojang.authlib.GameProfile(UUID.randomUUID(), "StackMining"),
                     new net.minecraft.server.management.PlayerInteractionManager(world));
             player.connection = new net.minecraft.network.play.ServerPlayNetHandler(server,
                     new net.minecraft.network.NetworkManager(net.minecraft.network.PacketDirection.SERVERBOUND), player);
-            player.interactionManager.setGameType(GameType.SURVIVAL);
+            player.setGameMode(GameType.SURVIVAL);
             ItemStack hammer = new ItemStack(ModContent.item("galvanizedsteel_crackhammer").get());
-            player.setHeldItem(Hand.MAIN_HAND, hammer);
-            require(hammer.canHarvestBlock(block.getDefaultState()), "Galvanized steel cannot harvest " + oreId);
-            require(hammer.getDestroySpeed(block.getDefaultState()) > 1, "Slow hammer mining " + oreId);
-            AxisAlignedBB area = new AxisAlignedBB(pos).grow(1);
-            for (ItemEntity entity : world.getEntitiesWithinAABB(ItemEntity.class, area)) entity.remove();
-            player.interactionManager.tryHarvestBlock(pos);
-            require(world.isAirBlock(pos), "Hammer failed to remove " + oreId);
+            player.setItemInHand(Hand.MAIN_HAND, hammer);
+            require(hammer.isCorrectToolForDrops(block.defaultBlockState()), "Galvanized steel cannot harvest " + oreId);
+            require(hammer.getDestroySpeed(block.defaultBlockState()) > 1, "Slow hammer mining " + oreId);
+            AxisAlignedBB area = new AxisAlignedBB(pos).inflate(1);
+            for (ItemEntity entity : world.getEntitiesOfClass(ItemEntity.class, area)) entity.remove();
+            player.gameMode.destroyBlock(pos);
+            require(world.isEmptyBlock(pos), "Hammer failed to remove " + oreId);
             int drops = 0;
-            for (ItemEntity entity : world.getEntitiesWithinAABB(ItemEntity.class, area)) {
+            for (ItemEntity entity : world.getEntitiesOfClass(ItemEntity.class, area)) {
                 require(entity.getItem().getItem() == expected.getItem(), "Wrong hammer drops " + oreId);
                 drops += entity.getItem().getCount(); entity.remove();
             }
-            require(drops == expected.getCount() && hammer.getDamage() == 1, "Hammer output/durability " + oreId);
+            require(drops == expected.getCount() && hammer.getDamageValue() == 1, "Hammer output/durability " + oreId);
             checks += 6;
             System.out.println("STACK_CRUSHING PASS mod=" + namespace + " owner=" + owner + " recipes=" + recipes + " ore=" + oreId);
         }

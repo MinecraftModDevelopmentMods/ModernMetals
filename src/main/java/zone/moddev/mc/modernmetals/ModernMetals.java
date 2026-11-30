@@ -1,7 +1,6 @@
 package zone.moddev.mc.modernmetals;
 
 import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DeferredWorkQueue;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -26,6 +25,7 @@ public final class ModernMetals {
 
     public ModernMetals() {
         ModEntities.initialize();
+        ModTags.initialize();
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, ModernMetalsConfig.SPEC);
         FMLJavaModLoadingContext.get().getModEventBus().addListener(ModernMetalsConfig::onConfigLoading);
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::setup);
@@ -33,7 +33,7 @@ public final class ModernMetals {
     }
 
     private void setup(FMLCommonSetupEvent event) {
-        DeferredWorkQueue.runLater(ContentModeNetwork::register);
-        DeferredWorkQueue.runLater(LegacyWorldDataHook::register);
+        event.enqueueWork(ContentModeNetwork::register);
+        event.enqueueWork(LegacyWorldDataHook::register);
     }
 }

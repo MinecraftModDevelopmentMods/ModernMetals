@@ -1,3 +1,13 @@
+3.0.0.116051 for Minecraft 1.16.5
+
+Modern Metals now runs on Forge 36.2.34. The 21 materials, alloy yields,
+Fantasy Level and Base Metals crushing integration carry across from 1.15.2.
+Ore overlays keep their spacing and transparent edges. Walls use the new short
+and tall connections, with earlier saves converted when loaded.
+
+The Eclipse profiles cover all eight combinations of Base Metals, Base Gems
+and Base Minerals. The build uses the published OreSpawn 4.1.7.116051 and optional Base Metals 3.1.2.116051.
+
 3.0.0.115021 for Minecraft 1.15.2
 
 Doors, trapdoors and bars no longer hide the terrain behind their gaps. Their

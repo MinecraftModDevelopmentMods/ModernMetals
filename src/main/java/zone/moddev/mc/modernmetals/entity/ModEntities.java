@@ -23,15 +23,15 @@ public final class ModEntities {
 
     @SubscribeEvent
     public static void registerEntities(RegistryEvent.Register<EntityType<?>> event) {
-        CUSTOM_ARROW.bind(register(event, "custom_arrow", CUSTOM_ARROW));
-        CUSTOM_BOLT.bind(register(event, "custom_bolt", CUSTOM_BOLT));
+        CUSTOM_ARROW.setKey(register(event, "custom_arrow", CUSTOM_ARROW));
+        CUSTOM_BOLT.setKey(register(event, "custom_bolt", CUSTOM_BOLT));
     }
 
     private static EntityType<MaterialProjectile> register(RegistryEvent.Register<EntityType<?>> event,
             String name, final RegistryHandle<EntityType<MaterialProjectile>> self) {
         EntityType<MaterialProjectile> type = EntityType.Builder
-                .<MaterialProjectile>create(MaterialProjectile::new, net.minecraft.entity.EntityClassification.MISC)
-                .size(0.5F, 0.5F).setTrackingRange(64).setUpdateInterval(20)
+                .<MaterialProjectile>of(MaterialProjectile::new, net.minecraft.entity.EntityClassification.MISC)
+                .sized(0.5F, 0.5F).setTrackingRange(64).setUpdateInterval(20)
                 .setShouldReceiveVelocityUpdates(true)
                 .build(ModernMetals.MOD_ID + ":" + name);
         type.setRegistryName(ModernMetals.MOD_ID, name);

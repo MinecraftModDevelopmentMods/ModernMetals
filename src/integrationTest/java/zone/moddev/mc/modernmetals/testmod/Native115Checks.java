@@ -18,9 +18,9 @@ import net.minecraft.state.properties.DoubleBlockHalf;
 import net.minecraft.state.properties.SlabType;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.dimension.DimensionType;
+import net.minecraft.world.World;
 import net.minecraft.world.server.ServerWorld;
-import net.minecraft.world.storage.loot.LootTable;
+import net.minecraft.loot.LootTable;
 import zone.moddev.mc.modernmetals.config.ModernMetalsConfig;
 import zone.moddev.mc.modernmetals.config.ContentPolicy;
 import zone.moddev.mc.modernmetals.content.FluidContent;
@@ -32,7 +32,7 @@ final class Native115Checks {
     private Native115Checks() {}
 
     static int run(MinecraftServer server) {
-        ServerWorld world = server.getWorld(DimensionType.OVERWORLD);
+        ServerWorld world = server.getLevel(World.OVERWORLD);
         int checks = 0;
 
         for (Map.Entry<String, RegistryHandle<Block>> entry : ModContent.blocksById().entrySet()) {
@@ -40,18 +40,18 @@ final class Native115Checks {
             if (ModContent.fluids().containsKey(name)) continue;
 
             Block block = entry.getValue().get();
-            BlockState state = block.getDefaultState();
-            if (block instanceof DoorBlock) state = state.with(DoorBlock.HALF, DoubleBlockHalf.LOWER);
+            BlockState state = block.defaultBlockState();
+            if (block instanceof DoorBlock) state = state.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER);
             String dropName = name.startsWith("double_") ? name.substring(7) : name;
             int count = name.startsWith("double_") ? 2 : 1;
             assertDrop(world, state, dropName, count);
             checks++;
 
             if (block instanceof SlabBlock) {
-                assertDrop(world, state.with(SlabBlock.TYPE, SlabType.DOUBLE), dropName, 2);
+                assertDrop(world, state.setValue(SlabBlock.TYPE, SlabType.DOUBLE), dropName, 2);
                 checks++;
             } else if (block instanceof DoorBlock) {
-                require(drops(world, state.with(DoorBlock.HALF, DoubleBlockHalf.UPPER)).isEmpty(),
+                require(drops(world, state.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER)).isEmpty(),
                         "upper door half duplicates the item: " + name);
                 checks++;
             }
@@ -70,17 +70,17 @@ final class Native115Checks {
         for (VillagerProfession profession : new VillagerProfession[] {
                 VillagerProfession.ARMORER, VillagerProfession.TOOLSMITH, VillagerProfession.WEAPONSMITH}) {
             int baseMetalsOffers = 0;
-            for (Map.Entry<Integer, VillagerTrades.ITrade[]> level : VillagerTrades.VILLAGER_DEFAULT_TRADES.get(profession).entrySet()) {
+            for (Map.Entry<Integer, VillagerTrades.ITrade[]> level : VillagerTrades.TRADES.get(profession).entrySet()) {
                 for (VillagerTrades.ITrade factory : level.getValue()) {
                     if (!factory.getClass().getName().startsWith("zone.moddev.mc.modernmetals.")) continue;
                     MerchantOffer offer = factory.getOffer(null, new Random(1));
                     if (offer == null) continue;
                     baseMetalsOffers++;
-                    require(offer.getBuyingStackFirst().getItem() == Items.EMERALD
-                            || offer.getSellingStack().getItem() == Items.EMERALD, "smith price currency");
-                    require(ContentPolicy.active().allows(offer.getSellingStack().getItem().getRegistryName().toString()),
+                    require(offer.getBaseCostA().getItem() == Items.EMERALD
+                            || offer.getResult().getItem() == Items.EMERALD, "smith price currency");
+                    require(ContentPolicy.active().allows(offer.getResult().getItem().getRegistryName().toString()),
                             "smith bypasses content policy");
-                    require(offer.func_222214_i() == 12 && offer.getGivenExp() > 0, "smith restocking/experience");
+                    require(offer.getMaxUses() == 12 && offer.getXp() > 0, "smith restocking/experience");
                     checks += 3;
                 }
             }

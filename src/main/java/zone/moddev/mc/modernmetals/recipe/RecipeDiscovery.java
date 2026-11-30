@@ -4,6 +4,7 @@ import java.util.Collections;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.entity.player.ServerPlayerEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
@@ -11,13 +12,14 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.fml.event.server.FMLServerAboutToStartEvent;
+import net.minecraftforge.event.AddReloadListenerEvent;
+import net.minecraftforge.fml.server.ServerLifecycleHooks;
 import zone.moddev.mc.modernmetals.ModernMetals;
 
 /** Restores discovery for inventories and advancement progress saved before a recipe update. */
 @Mod.EventBusSubscriber(modid = ModernMetals.MOD_ID)
 public final class RecipeDiscovery {
-    private static MinecraftServer pendingReload;
+    private static volatile boolean pendingReload;
     private RecipeDiscovery() {}
 
     @SubscribeEvent
@@ -28,29 +30,33 @@ public final class RecipeDiscovery {
     }
 
     @SubscribeEvent
-    public static void onServerStarting(FMLServerAboutToStartEvent event) {
-        MinecraftServer server = event.getServer();
-        server.getResourceManager().addReloadListener((net.minecraft.resources.IResourceManagerReloadListener) resources -> pendingReload = server);
+    public static void onReload(AddReloadListenerEvent event) {
+        event.addListener((net.minecraft.resources.IResourceManagerReloadListener) resources -> pendingReload = true);
     }
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || pendingReload == null) return;
-        MinecraftServer server = pendingReload;
-        pendingReload = null;
+        if (event.phase != TickEvent.Phase.END || !pendingReload) return;
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null) return;
+        pendingReload = false;
         // Player advancements are reloaded after the resource listeners finish.
         server.getPlayerList().getPlayers().forEach(RecipeDiscovery::discover);
     }
 
     public static void discover(ServerPlayerEntity player) {
-        CriteriaTriggers.INVENTORY_CHANGED.trigger(player, player.inventory);
+        // Single-item inventory criteria check the changed stack in 1.16.
+        for (int slot = 0; slot < player.inventory.getContainerSize(); slot++) {
+            ItemStack stack = player.inventory.getItem(slot);
+            if (!stack.isEmpty()) CriteriaTriggers.INVENTORY_CHANGED.trigger(player, player.inventory, stack);
+        }
         for (IRecipe recipe : player.getServer().getRecipeManager().getRecipes()) {
-            if (!ModernMetals.MOD_ID.equals(recipe.getId().getNamespace()) || recipe.isDynamic()
-                    || player.getRecipeBook().isUnlocked(recipe)) continue;
-            Advancement advancement = player.getServer().getAdvancementManager().getAdvancement(
+            if (!ModernMetals.MOD_ID.equals(recipe.getId().getNamespace()) || recipe.isSpecial()
+                    || player.getRecipeBook().contains(recipe)) continue;
+            Advancement advancement = player.getServer().getAdvancements().getAdvancement(
                     new ResourceLocation(ModernMetals.MOD_ID, "recipes/" + recipe.getId().getPath()));
-            if (advancement != null && player.getAdvancements().getProgress(advancement).isDone()) {
-                player.unlockRecipes(Collections.singletonList(recipe));
+            if (advancement != null && player.getAdvancements().getOrStartProgress(advancement).isDone()) {
+                player.awardRecipes(Collections.singletonList(recipe));
             }
         }
     }

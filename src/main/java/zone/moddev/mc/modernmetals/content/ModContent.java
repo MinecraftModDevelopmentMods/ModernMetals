@@ -29,7 +29,7 @@ import net.minecraft.block.SoundType;
 import net.minecraft.block.material.Material;
 import net.minecraft.fluid.FlowingFluid;
 import net.minecraft.fluid.Fluid;
-import net.minecraft.fluid.IFluidState;
+import net.minecraft.fluid.FluidState;
 import net.minecraft.block.Blocks;
 import net.minecraft.item.Items;
 import net.minecraft.inventory.EquipmentSlotType;
@@ -76,7 +76,7 @@ public final class ModContent {
         }
         registerItem("coal_powder", () -> {
             Item.Properties properties = new Item.Properties();
-            if (!ModList.get().isLoaded("basemetals")) properties.group(ModTabs.ITEMS);
+            if (!ModList.get().isLoaded("basemetals")) properties.tab(ModTabs.ITEMS);
             return new Item(properties);
         });
     }
@@ -90,8 +90,8 @@ public final class ModContent {
             if (isBound(content.source())) continue;
             MoltenFluid flowing = new MoltenFluid.Flowing(entry.getKey());
             MoltenFluid source = new MoltenFluid.Source(entry.getKey());
-            content.flowing().bind(flowing);
-            content.source().bind(source);
+            content.flowing().setKey(flowing);
+            content.source().setKey(source);
             flowing.setRegistryName(id("flowing_" + entry.getKey()));
             source.setRegistryName(id(entry.getKey()));
         }
@@ -114,7 +114,7 @@ public final class ModContent {
         for (Map.Entry<String, Supplier<? extends Block>> entry : BLOCK_FACTORIES.entrySet()) {
             Block value = entry.getValue().get();
             value.setRegistryName(ModernMetals.MOD_ID, entry.getKey());
-            BLOCKS_BY_ID.get(entry.getKey()).bind(value);
+            BLOCKS_BY_ID.get(entry.getKey()).setKey(value);
             event.getRegistry().register(value);
         }
     }
@@ -124,7 +124,7 @@ public final class ModContent {
         for (Map.Entry<String, Supplier<? extends Item>> entry : ITEM_FACTORIES.entrySet()) {
             Item value = entry.getValue().get();
             value.setRegistryName(ModernMetals.MOD_ID, entry.getKey());
-            ITEMS_BY_ID.get(entry.getKey()).bind(value);
+            ITEMS_BY_ID.get(entry.getKey()).setKey(value);
             event.getRegistry().register(value);
         }
     }
@@ -200,7 +200,7 @@ public final class ModContent {
         }
         registerEquipment(material, items);
         for (String form : PROCESSING_FORMS) {
-            if (LegacyRegistry.containsItem(name + "_" + form)) {
+            if (LegacyRegistry.has(name + "_" + form)) {
                 items.put(form, registerSimpleMaterialItem(name + "_" + form, material));
             }
         }
@@ -214,23 +214,23 @@ public final class ModContent {
         if ("plate".equals(form)) {
             factory = new Supplier<Block>() { @Override public Block get() { return new PlateBlock(properties.get(), material.requiredHarvestLevel()); } };
         } else if ("bars".equals(form)) {
-            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestPane(properties.get().variableOpacity().notSolid(), material.requiredHarvestLevel()); } };
+            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestPane(properties.get().dynamicShape().noOcclusion(), material.requiredHarvestLevel()); } };
         } else if ("door".equals(form)) {
-            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestDoor(properties.get().variableOpacity().notSolid(), material.requiredHarvestLevel()); } };
+            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestDoor(properties.get().dynamicShape().noOcclusion(), material.requiredHarvestLevel()); } };
         } else if ("trapdoor".equals(form)) {
-            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestTrapDoor(properties.get().variableOpacity().notSolid(), material.requiredHarvestLevel()); } };
+            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestTrapDoor(properties.get().dynamicShape().noOcclusion(), material.requiredHarvestLevel()); } };
         } else if ("button".equals(form)) {
-            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestButton(properties.get().doesNotBlockMovement(), material.requiredHarvestLevel()); } };
+            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestButton(properties.get().noCollission(), material.requiredHarvestLevel()); } };
         } else if ("slab".equals(form)) {
             factory = new Supplier<Block>() { @Override public Block get() { return new HarvestSlab(properties.get(), material.requiredHarvestLevel()); } };
         } else if ("lever".equals(form)) {
-            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestLever(properties.get().doesNotBlockMovement(), material.requiredHarvestLevel()); } };
+            factory = new Supplier<Block>() { @Override public Block get() { return new HarvestLever(properties.get().noCollission(), material.requiredHarvestLevel()); } };
         } else if ("pressure_plate".equals(form)) {
             factory = new Supplier<Block>() { @Override public Block get() { return new HarvestPressurePlate(properties.get(), material.requiredHarvestLevel()); } };
         } else if ("stairs".equals(form)) {
             factory = new Supplier<Block>() { @Override public Block get() {
                 Block base = stairBase == null ? Blocks.IRON_BLOCK : stairBase.get();
-                return new HarvestStairs(base.getDefaultState(), properties.get(), material.requiredHarvestLevel());
+                return new HarvestStairs(base.defaultBlockState(), properties.get(), material.requiredHarvestLevel());
             } };
         } else if ("wall".equals(form)) {
             factory = new Supplier<Block>() { @Override public Block get() { return new HarvestWall(properties.get(), material.requiredHarvestLevel()); } };
@@ -300,9 +300,9 @@ public final class ModContent {
         FLUID_COLOURS.put(name, Integer.valueOf(colour));
         RegistryHandle<Block> blockHandle = registerBlock(name, new Supplier<Block>() { @Override public Block get() {
             MoltenMetalBlock value = new MoltenMetalBlock(source.get(),
-                    Block.Properties.create(Material.LAVA).doesNotBlockMovement()
-                            .hardnessAndResistance(100.0F).variableOpacity());
-            block.bind(value);
+                    Block.Properties.of(Material.LAVA).noCollission()
+                            .strength(100.0F).dynamicShape());
+            block.setKey(value);
             return value;
         } }, false);
         registerItem(name, new Supplier<Item>() { @Override public Item get() {
@@ -310,8 +310,8 @@ public final class ModContent {
         } });
         registerItem(name + "_bucket", new Supplier<Item>() { @Override public Item get() {
             MetalBucketItem value = new MetalBucketItem(source.get(),
-                    new Item.Properties().containerItem(Items.BUCKET).maxStackSize(1).group(ModTabs.ITEMS));
-            bucket.bind(value);
+                    new Item.Properties().craftRemainder(Items.BUCKET).stacksTo(1).tab(ModTabs.ITEMS));
+            bucket.setKey(value);
             return value;
         } });
     }
@@ -322,7 +322,7 @@ public final class ModContent {
         BLOCKS_BY_ID.put(id, handle);
         BLOCK_FACTORIES.put(id, factory);
         if (hasItem) registerItem(id, new Supplier<Item>() { @Override public Item get() {
-            return new BlockItem(handle.get(), new Item.Properties().group(ModTabs.BLOCKS));
+            return new BlockItem(handle.get(), new Item.Properties().tab(ModTabs.BLOCKS));
         } });
         return handle;
     }
@@ -330,7 +330,7 @@ public final class ModContent {
     private static RegistryHandle<Item> registerSimpleMaterialItem(final String id,
             final MaterialDefinition material) {
         return registerItem(id, new Supplier<Item>() { @Override public Item get() {
-            return new MaterialItems.Basic(material, -1, new Item.Properties().group(ModTabs.ITEMS));
+            return new MaterialItems.Basic(material, -1, new Item.Properties().tab(ModTabs.ITEMS));
         } });
     }
 
@@ -342,15 +342,15 @@ public final class ModContent {
         return handle;
     }
 
-    private static Item.Properties toolProperties() { return new Item.Properties().group(ModTabs.TOOLS); }
-    private static Item.Properties combatProperties() { return new Item.Properties().group(ModTabs.COMBAT); }
+    private static Item.Properties toolProperties() { return new Item.Properties().tab(ModTabs.TOOLS); }
+    private static Item.Properties combatProperties() { return new Item.Properties().tab(ModTabs.COMBAT); }
     private static Block.Properties metalProperties(MaterialDefinition material) {
-        return Block.Properties.create(Material.IRON).sound(SoundType.METAL)
-                .hardnessAndResistance(material.blockHardness(), material.blastResistance());
+        return Block.Properties.of(Material.METAL).sound(SoundType.METAL)
+                .strength(material.blockHardness(), material.blastResistance());
     }
     private static Block.Properties oreProperties(MaterialDefinition material) {
-        return Block.Properties.create(Material.ROCK).sound(SoundType.STONE)
-                .hardnessAndResistance(material.oreHardness(), material.blastResistance());
+        return Block.Properties.of(Material.STONE).sound(SoundType.STONE)
+                .strength(material.oreHardness(), material.blastResistance());
     }
     private static ResourceLocation id(String path) { return new ResourceLocation(ModernMetals.MOD_ID, path); }
     private static List<String> list(String... values) {

@@ -1,7 +1,6 @@
 import groovy.json.JsonOutput
 
-// Forge 1.12 has no GatherDataEvent. Generate the equivalent model resources
-// before processResources, without launching Minecraft or writing into src.
+// Generate ore models before processResources from the original overlay artwork.
 def assets = layout.projectDirectory.dir('src/main/resources/assets/modernmetals')
 def overlayFiles = fileTree(assets.dir('textures/blocks/ore_overlays')) { include '*_ore.png' }
 def oreStates = fileTree(assets.dir('blockstates')) { include '*_ore.json' }
@@ -9,7 +8,7 @@ def generated = layout.buildDirectory.dir('generated/ore-models')
 
 def generateOreModels = tasks.register('generateOreModels') {
     group = 'build'
-    description = 'Generates the Forge 1.12 ore models from KiriCattus’s overlays.'
+    description = 'Generates ore models from KiriCattus’s overlays.'
     inputs.files(overlayFiles, oreStates).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(generated)
 
@@ -39,7 +38,7 @@ def generateOreModels = tasks.register('generateOreModels') {
         names.each { name ->
             writeModel(name, [
                 parent: 'modernmetals:block/ore_overlay',
-                textures: [particle: 'minecraft:blocks/stone', base: 'minecraft:blocks/stone',
+                textures: [particle: 'minecraft:block/stone', base: 'minecraft:block/stone',
                            overlay: "modernmetals:blocks/ore_overlays/${name}"]
             ])
         }
