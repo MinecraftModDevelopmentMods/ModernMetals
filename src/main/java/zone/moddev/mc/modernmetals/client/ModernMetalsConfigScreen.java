@@ -4,6 +4,9 @@ import net.minecraft.client.gui.widget.button.Button;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.util.text.TranslationTextComponent;
 import net.minecraft.client.resources.I18n;
+import com.mojang.blaze3d.matrix.MatrixStack;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.StringTextComponent;
 import zone.moddev.mc.modernmetals.config.ContentPolicy;
 import zone.moddev.mc.modernmetals.config.ModernMetalsConfig;
 
@@ -28,26 +31,26 @@ public final class ModernMetalsConfigScreen extends Screen {
             button.setMessage(label());
         }));
         selector.active = !inherited;
-        addButton(new Button(width / 2 - 105, top + 52, 100, 20, I18n.format("gui.done"), button -> {
+        addButton(new Button(width / 2 - 105, top + 52, 100, 20, new TranslationTextComponent("gui.done"), button -> {
             if (!inherited && !mode.equals(ModernMetalsConfig.CONTENT_MODE.get())) ModernMetalsConfig.saveMode(mode);
             onClose();
         }));
-        addButton(new Button(width / 2 + 5, top + 52, 100, 20, I18n.format("gui.cancel"), button -> onClose()));
+        addButton(new Button(width / 2 + 5, top + 52, 100, 20, new TranslationTextComponent("gui.cancel"), button -> onClose()));
     }
 
-    private String label() {
-        return I18n.format(PREFIX + "contentMode") + ": " + I18n.format(PREFIX + mode);
+    private ITextComponent label() {
+        return new StringTextComponent(I18n.get(PREFIX + "contentMode") + ": " + I18n.get(PREFIX + mode));
     }
 
-    @Override public void onClose() { minecraft.displayGuiScreen(parent); }
+    @Override public void onClose() { minecraft.setScreen(parent); }
 
     @Override
-    public void render(int mouseX, int mouseY, float partialTicks) {
-        renderBackground();
-        drawCenteredString(font, I18n.format(PREFIX + "title"), width / 2, 18, 0xFFFFFF);
-        drawCenteredString(font, I18n.format(PREFIX + (inherited ? "inherited" : "restart")),
+    public void render(MatrixStack matrices, int mouseX, int mouseY, float partialTicks) {
+        renderBackground(matrices);
+        drawCenteredString(matrices, font, I18n.get(PREFIX + "title"), width / 2, 18, 0xFFFFFF);
+        drawCenteredString(matrices, font, I18n.get(PREFIX + (inherited ? "inherited" : "restart")),
                 width / 2, height / 2 + 8, 0xFFFFFF);
-        super.render(mouseX, mouseY, partialTicks);
+        super.render(matrices, mouseX, mouseY, partialTicks);
     }
 
 }

@@ -7,7 +7,7 @@ stage() (
     local mod_id="$1" module="$2" version expected relative archive temporary
     version="$(value "${mod_id}_version")"
     expected="$(value "${mod_id}_sha256")"
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.115021$ ]]
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.116051$ ]]
     [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
     relative="zone/moddev/mc/$mod_id/$module/$version/$module-$version.jar"
     archive="$mirror/$relative"

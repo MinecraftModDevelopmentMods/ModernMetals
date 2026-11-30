@@ -53,11 +53,11 @@ public final class CrushingRecipe implements IRecipe<IInventory> {
     }
 
     @Override public boolean matches(IInventory inventory, World world) {
-        return inventory.getSizeInventory() > 0 && ingredient.test(inventory.getStackInSlot(0));
+        return inventory.getContainerSize() > 0 && ingredient.test(inventory.getItem(0));
     }
-    @Override public ItemStack getCraftingResult(IInventory inventory) { return result.copy(); }
-    @Override public boolean canFit(int width, int height) { return width * height >= 1; }
-    @Override public ItemStack getRecipeOutput() { return result.copy(); }
+    @Override public ItemStack assemble(IInventory inventory) { return result.copy(); }
+    @Override public boolean canCraftInDimensions(int width, int height) { return width * height >= 1; }
+    @Override public ItemStack getResultItem() { return result.copy(); }
     @Override public ResourceLocation getId() { return id; }
     @Override public IRecipeSerializer<?> getSerializer() { return SERIALIZER; }
     @Override public IRecipeType<CrushingRecipe> getType() { return TYPE; }
@@ -66,30 +66,30 @@ public final class CrushingRecipe implements IRecipe<IInventory> {
         ingredients.add(ingredient);
         return ingredients;
     }
-    @Override public boolean isDynamic() { return true; }
+    @Override public boolean isSpecial() { return true; }
 
     public static final class Serializer extends net.minecraftforge.registries.ForgeRegistryEntry<IRecipeSerializer<?>> implements IRecipeSerializer<IRecipe<?>> {
         private Serializer() { setRegistryName(TYPE_ID); }
-        @Override public IRecipe read(ResourceLocation id, JsonObject json) {
+        @Override public IRecipe fromJson(ResourceLocation id, JsonObject json) {
             if (ModList.get().isLoaded("basemetals")) {
                 // Base Metals tools and add-ons consume its recipe type. Preserve our recipe ID.
                 JsonObject shared = new JsonObject();
                 shared.addProperty("type", "basemetals:crushing");
                 shared.add("ingredient", json.get("ingredient"));
                 shared.add("result", json.get("result"));
-                return RecipeManager.deserializeRecipe(id, shared);
+                return RecipeManager.fromJson(id, shared);
             }
-            Ingredient ingredient = Ingredient.deserialize(json.get("ingredient"));
+            Ingredient ingredient = Ingredient.fromJson(json.get("ingredient"));
             ItemStack result = CraftingHelper.getItemStack(json.getAsJsonObject("result"), true);
             return new CrushingRecipe(id, ingredient, result);
         }
-        @Override public CrushingRecipe read(ResourceLocation id, PacketBuffer buffer) {
-            return new CrushingRecipe(id, Ingredient.read(buffer), buffer.readItemStack());
+        @Override public CrushingRecipe fromNetwork(ResourceLocation id, PacketBuffer buffer) {
+            return new CrushingRecipe(id, Ingredient.fromNetwork(buffer), buffer.readItem());
         }
-        @Override public void write(PacketBuffer buffer, IRecipe value) {
+        @Override public void toNetwork(PacketBuffer buffer, IRecipe value) {
             CrushingRecipe recipe = (CrushingRecipe) value;
-            recipe.ingredient.write(buffer);
-            buffer.writeItemStack(recipe.result);
+            recipe.ingredient.toNetwork(buffer);
+            buffer.writeItem(recipe.result);
         }
     }
 }

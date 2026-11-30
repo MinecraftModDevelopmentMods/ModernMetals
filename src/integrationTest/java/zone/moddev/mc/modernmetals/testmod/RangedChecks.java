@@ -16,7 +16,6 @@ import zone.moddev.mc.modernmetals.material.MaterialDefinition;
 import zone.moddev.mc.modernmetals.recipe.PlateRepairRecipe;
 
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.projectile.AbstractArrowEntity;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.item.Items;
@@ -39,7 +38,7 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.StringTextComponent;
 import net.minecraft.world.server.ServerWorld;
-import net.minecraft.world.dimension.DimensionType;
+import net.minecraft.world.World;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.criterion.InventoryChangeTrigger;
 import net.minecraftforge.common.MinecraftForge;
@@ -55,7 +54,7 @@ final class RangedChecks {
     private AbstractArrowEntity firedArrow;
     static int run(MinecraftServer server){
         RangedChecks probe=new RangedChecks();MinecraftForge.EVENT_BUS.register(probe);
-        try {ServerWorld world=server.getWorld(DimensionType.OVERWORLD);probe.rangedWeapons(world);probe.crossbowAmmunition(world);}finally{MinecraftForge.EVENT_BUS.unregister(probe);}
+        try {ServerWorld world=server.getLevel(World.OVERWORLD);probe.rangedWeapons(world);probe.crossbowAmmunition(world);}finally{MinecraftForge.EVENT_BUS.unregister(probe);}
         return probe.checks;
     }
     private void check(boolean value,String message){checks++;if(!value)throw new IllegalStateException(message);}
@@ -64,9 +63,9 @@ final class RangedChecks {
     private static boolean close(double a,double b){return Math.abs(a-b)<0.000001D;}
     private void rangedWeapons(ServerWorld world) {
         QuietPlayer player = new QuietPlayer(world);
-        net.minecraft.util.math.BlockPos origin = world.getSpawnPoint().up(5);
+        net.minecraft.util.math.BlockPos origin = world.getSharedSpawnPos().above(5);
         world.getChunk(origin);
-        player.setPosition(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+        player.setPos(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
         int families = 0;
         for (Map.Entry<String, RegistryHandle<Item>> entry : ModContent.itemsById().entrySet()) {
             if (!entry.getKey().endsWith("_bow")) continue;
@@ -76,7 +75,7 @@ final class RangedChecks {
             ItemStack arrow = stack(materialName + "_arrow");
             ArrowItem arrowItem = (ArrowItem) arrow.getItem();
             AbstractArrowEntity projectile = arrowItem.createArrow(world, arrow, player);
-            check(close(projectile.getDamage(), 1.0D + material.baseAttackDamage()),
+            check(close(projectile.getBaseDamage(), 1.0D + material.baseAttackDamage()),
                     "vanilla bow + " + materialName + " arrow");
             check(stack(materialName + "_fishing_rod").getMaxDamage() == material.toolDurability(),
                     "material fishing rod durability " + materialName);
@@ -95,27 +94,27 @@ final class RangedChecks {
         fire(world, player, stack("titanium_bow"), stack("aluminum_arrow"),
                 damage("aluminum_bow") + damage("titanium_arrow"), "swapped bow materials");
         ItemStack enchanted = stack("galvanizedsteel_bow");
-        enchanted.addEnchantment(Enchantments.POWER, 3);
+        enchanted.enchant(Enchantments.POWER_ARROWS, 3);
         fire(world, player, enchanted, stack("aluminum_arrow"),
                 damage("galvanizedsteel_bow") + damage("aluminum_arrow") + 2.0D, "Power after material damage");
 
         ItemStack named = stack("titanium_arrow");
-        named.setDisplayName(new StringTextComponent("Recovered arrow"));
+        named.setHoverName(new StringTextComponent("Recovered arrow"));
         named.getOrCreateTag().putString("ammo_proof", "preserved");
         MaterialProjectile original = (MaterialProjectile) ((ArrowItem) named.getItem())
                 .createArrow(world, named, player);
         CompoundNBT saved = new CompoundNBT();
-        ((Entity) original).writeWithoutTypeId(saved);
+        ((Entity) original).saveWithoutId(saved);
         MaterialProjectile restored = new MaterialProjectile(ModEntities.CUSTOM_ARROW.get(), world);
-        ((Entity) restored).read(saved);
-        check(ItemStack.areItemStacksEqual(named, restored.getAmmunition()), "arrow pickup NBT after reload");
-        check(close(((AbstractArrowEntity) original).getDamage(), ((AbstractArrowEntity) restored).getDamage()),
+        ((Entity) restored).load(saved);
+        check(ItemStack.matches(named, restored.getAmmunition()), "arrow pickup NBT after reload");
+        check(close(((AbstractArrowEntity) original).getBaseDamage(), ((AbstractArrowEntity) restored).getBaseDamage()),
                 "arrow damage after reload");
         PacketBuffer buffer = new PacketBuffer(Unpooled.buffer());
         try {
             original.writeSpawnData(buffer);
             restored.readSpawnData(buffer);
-            check(ItemStack.areItemStacksEqual(named, restored.getAmmunition()), "arrow spawn NBT");
+            check(ItemStack.matches(named, restored.getAmmunition()), "arrow spawn NBT");
         } finally {
             buffer.release();
         }
@@ -123,59 +122,59 @@ final class RangedChecks {
 
     private void fire(ServerWorld world, QuietPlayer player, ItemStack launcher,
             ItemStack ammunition, double expected, String label) {
-        player.inventory.clear();
+        player.inventory.clearContent();
         ItemStack supply = ammunition.copy();
         supply.setCount(8);
-        player.setHeldItem(Hand.MAIN_HAND, launcher);
-        player.setHeldItem(Hand.OFF_HAND, supply);
+        player.setItemInHand(Hand.MAIN_HAND, launcher);
+        player.setItemInHand(Hand.OFF_HAND, supply);
         firedArrow = null;
 
         BowItem bow = (BowItem) launcher.getItem();
-        bow.onPlayerStoppedUsing(launcher, world, player, bow.getUseDuration(launcher) - 20);
+        bow.releaseUsing(launcher, world, player, bow.getUseDuration(launcher) - 20);
         check(firedArrow != null, label + " spawned on server");
         if (firedArrow != null) {
-            check(close(firedArrow.getDamage(), expected), label + " damage expected=" + expected
-                    + " actual=" + firedArrow.getDamage());
-            check(firedArrow.getIsCritical(), label + " fully drawn critical");
+            check(close(firedArrow.getBaseDamage(), expected), label + " damage expected=" + expected
+                    + " actual=" + firedArrow.getBaseDamage());
+            check(firedArrow.isCritArrow(), label + " fully drawn critical");
         }
         check(supply.getCount() == 7, label + " consumes one round");
-        check(launcher.getDamage() == 1, label + " uses one durability");
+        check(launcher.getDamageValue() == 1, label + " uses one durability");
     }
 
     private void crossbowAmmunition(ServerWorld world) {
         QuietPlayer player = new QuietPlayer(world);
-        net.minecraft.util.math.BlockPos origin = world.getSpawnPoint().up(5);
+        net.minecraft.util.math.BlockPos origin = world.getSharedSpawnPos().above(5);
         world.getChunk(origin);
-        player.setPosition(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+        player.setPos(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
 
         for (Map.Entry<String, RegistryHandle<Item>> entry : ModContent.itemsById().entrySet()) {
             if (!entry.getKey().endsWith("_crossbow")) continue;
 
             String name = entry.getKey();
             String boltName = name.substring(0, name.length() - "_crossbow".length()) + "_bolt";
-            player.abilities.isCreativeMode = true;
-            player.inventory.clear();
+            player.abilities.instabuild = true;
+            player.inventory.clearContent();
             ItemStack launcher = stack(name);
-            player.setHeldItem(Hand.MAIN_HAND, launcher);
+            player.setItemInHand(Hand.MAIN_HAND, launcher);
 
             release(world, player, launcher);
             checkBolt("aluminum_bolt", damage(name) + damage("aluminum_bolt"),
                     name + " Creative without ammunition");
             check(firedArrow != null
-                    && firedArrow.pickupStatus == AbstractArrowEntity.PickupStatus.CREATIVE_ONLY,
+                    && firedArrow.pickup == AbstractArrowEntity.PickupStatus.CREATIVE_ONLY,
                     name + " virtual bolt cannot be collected in Survival");
-            check(launcher.getDamage() == 0, name + " Creative preserves durability");
+            check(launcher.getDamageValue() == 0, name + " Creative preserves durability");
 
             for (boolean creative : new boolean[] {false, true}) {
-                player.abilities.isCreativeMode = creative;
-                player.inventory.clear();
+                player.abilities.instabuild = creative;
+                player.inventory.clearContent();
                 launcher = stack(name);
-                player.setHeldItem(Hand.MAIN_HAND, launcher);
+                player.setItemInHand(Hand.MAIN_HAND, launcher);
                 ItemStack supply = stack(boltName);
                 supply.setCount(8);
-                supply.setDisplayName(new StringTextComponent("Inventory bolt"));
+                supply.setHoverName(new StringTextComponent("Inventory bolt"));
                 supply.getOrCreateTag().putString("ammo_proof", "inventory");
-                player.inventory.setInventorySlotContents(9, supply);
+                player.inventory.setItem(9, supply);
 
                 release(world, player, launcher);
                 String label = name + " inventory bolt " + (creative ? "Creative" : "Survival");
@@ -186,7 +185,7 @@ final class RangedChecks {
                             label + " preserves ammunition NBT");
                 }
                 check(supply.getCount() == (creative ? 8 : 7), label + " ammunition use");
-                check(launcher.getDamage() == (creative ? 0 : 1), label + " durability use");
+                check(launcher.getDamageValue() == (creative ? 0 : 1), label + " durability use");
             }
         }
 
@@ -194,14 +193,14 @@ final class RangedChecks {
                 new ItemStack(Items.SPECTRAL_ARROW), stack("titanium_arrow"), ItemStack.EMPTY};
         for (boolean creative : new boolean[] {false, true}) {
             for (ItemStack wrong : wrongAmmunition) {
-                player.abilities.isCreativeMode = creative;
-                player.inventory.clear();
+                player.abilities.instabuild = creative;
+                player.inventory.clearContent();
                 ItemStack launcher = stack("titanium_crossbow");
                 ItemStack supply = wrong.copy();
                 if (!supply.isEmpty()) supply.setCount(8);
                 ItemStack original = supply.copy();
-                player.setHeldItem(Hand.MAIN_HAND, launcher);
-                player.setHeldItem(Hand.OFF_HAND, supply);
+                player.setItemInHand(Hand.MAIN_HAND, launcher);
+                player.setItemInHand(Hand.OFF_HAND, supply);
 
                 release(world, player, launcher);
                 String label = "wrong crossbow ammunition " + wrong + " "
@@ -209,32 +208,32 @@ final class RangedChecks {
                 if (creative) {
                     checkBolt("aluminum_bolt", damage("titanium_crossbow") + damage("aluminum_bolt"), label);
                     check(firedArrow != null
-                            && firedArrow.pickupStatus == AbstractArrowEntity.PickupStatus.CREATIVE_ONLY,
+                            && firedArrow.pickup == AbstractArrowEntity.PickupStatus.CREATIVE_ONLY,
                             label + " virtual bolt pickup");
                 } else {
                     check(firedArrow == null, label + " does not fire");
                 }
-                check(ItemStack.areItemStacksEqual(original, supply), label + " is not consumed");
-                check(launcher.getDamage() == 0, label + " does not wear the launcher");
+                check(ItemStack.matches(original, supply), label + " is not consumed");
+                check(launcher.getDamageValue() == 0, label + " does not wear the launcher");
             }
         }
 
         // Bows still use Minecraft's virtual arrow when Creative players carry no ammunition.
-        player.abilities.isCreativeMode = true;
-        player.inventory.clear();
+        player.abilities.instabuild = true;
+        player.inventory.clearContent();
         ItemStack bow = stack("titanium_bow");
-        player.setHeldItem(Hand.MAIN_HAND, bow);
+        player.setItemInHand(Hand.MAIN_HAND, bow);
         release(world, player, bow);
         check(firedArrow != null && !(firedArrow instanceof MaterialProjectile),
                 "Creative bow keeps the vanilla arrow fallback");
-        check(firedArrow != null && close(firedArrow.getDamage(), damage("titanium_bow") + 1.0D),
+        check(firedArrow != null && close(firedArrow.getBaseDamage(), damage("titanium_bow") + 1.0D),
                 "Creative bow fallback retains launcher damage");
     }
 
     private void release(ServerWorld world, QuietPlayer player, ItemStack launcher) {
         firedArrow = null;
         BowItem bow = (BowItem) launcher.getItem();
-        bow.onPlayerStoppedUsing(launcher, world, player, bow.getUseDuration(launcher) - 20);
+        bow.releaseUsing(launcher, world, player, bow.getUseDuration(launcher) - 20);
     }
 
     private void checkBolt(String ammunition, double expected, String label) {
@@ -244,8 +243,8 @@ final class RangedChecks {
         check(firedArrow.getType() == ModEntities.CUSTOM_BOLT.get(), label + " creates a bolt");
         check(((MaterialProjectile) firedArrow).getAmmunition().getItem() == stack(ammunition).getItem(),
                 label + " keeps the correct ammunition");
-        check(close(firedArrow.getDamage(), expected), label + " material damage");
-        check(firedArrow.getIsCritical(), label + " fully drawn critical");
+        check(close(firedArrow.getBaseDamage(), expected), label + " material damage");
+        check(firedArrow.isCritArrow(), label + " fully drawn critical");
     }
 
     @SubscribeEvent
@@ -258,9 +257,9 @@ final class RangedChecks {
             super(world, new GameProfile(UUID.fromString("00000000-0000-0000-0000-000000000131"),
                     "GameplayProbe"));
         }
-        @Override protected void onNewPotionEffect(EffectInstance effect) {}
-        @Override protected void onChangedPotionEffect(EffectInstance effect, boolean reapply) {}
-        @Override protected void onFinishedPotionEffect(EffectInstance effect) {}
-        private void submerge() { inWater = true; }
+        @Override protected void onEffectAdded(EffectInstance effect) {}
+        @Override protected void onEffectUpdated(EffectInstance effect, boolean reapply) {}
+        @Override protected void onEffectRemoved(EffectInstance effect) {}
+        private void submerge() { wasTouchingWater = true; }
     }
 }

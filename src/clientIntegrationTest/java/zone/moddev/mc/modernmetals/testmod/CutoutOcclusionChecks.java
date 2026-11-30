@@ -14,8 +14,8 @@ import net.minecraft.block.PaneBlock;
 import net.minecraft.block.TrapDoorBlock;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.RenderTypeLookup;
-import net.minecraft.fluid.IFluidState;
-import net.minecraft.state.IProperty;
+import net.minecraft.fluid.FluidState;
+import net.minecraft.state.Property;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.Direction;
 import net.minecraft.util.math.BlockPos;
@@ -29,11 +29,11 @@ final class CutoutOcclusionChecks {
     private static final class Neighbours implements IBlockReader {
         private final BlockState center;
         Neighbours(BlockState center) { this.center = center; }
-        @Override public TileEntity getTileEntity(BlockPos pos) { return null; }
+        @Override public TileEntity getBlockEntity(BlockPos pos) { return null; }
         @Override public BlockState getBlockState(BlockPos pos) {
-            return pos.equals(BlockPos.ZERO) ? center : Blocks.STONE.getDefaultState();
+            return pos.equals(BlockPos.ZERO) ? center : Blocks.STONE.defaultBlockState();
         }
-        @Override public IFluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
+        @Override public FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
     }
 
     static void run() throws Exception {
@@ -43,8 +43,7 @@ final class CutoutOcclusionChecks {
         int failedBlocks = 0;
         for (Block block : ForgeRegistries.BLOCKS.getValues()) {
             String namespace = block.getRegistryName().getNamespace();
-            if (!namespace.equals("modernmetals") && !namespace.equals("basemetals")
-                    && !namespace.equals("basegems") && !namespace.equals("baseminerals")) continue;
+            if (!namespace.equals("basegems") && !namespace.equals("basemetals") && !namespace.equals("modernmetals")) continue;
             Block reference = block instanceof DoorBlock ? Blocks.IRON_DOOR
                     : block instanceof TrapDoorBlock ? Blocks.IRON_TRAPDOOR
                     : block instanceof PaneBlock ? Blocks.IRON_BARS : null;
@@ -53,21 +52,21 @@ final class CutoutOcclusionChecks {
             int hiddenFaces = 0;
             int solidStates = 0;
             int collisionMismatches = 0;
-            for (BlockState state : block.getStateContainer().getValidStates()) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 states++;
-                if (state.isSolid()) solidStates++;
+                if (state.canOcclude()) solidStates++;
                 Neighbours reader = new Neighbours(state);
                 for (Direction side : Direction.values()) {
-                    BlockPos stone = BlockPos.ZERO.offset(side.getOpposite());
-                    if (!Block.shouldSideBeRendered(Blocks.STONE.getDefaultState(), reader, stone, side)) hiddenFaces++;
+                    BlockPos stone = BlockPos.ZERO.relative(side.getOpposite());
+                    if (!Block.shouldRenderFace(Blocks.STONE.defaultBlockState(), reader, stone, side)) hiddenFaces++;
                 }
-                BlockState vanilla = copyProperties(state, reference.getDefaultState());
-                if (VoxelShapes.compare(state.getCollisionShape(reader, BlockPos.ZERO),
+                BlockState vanilla = copyProperties(state, reference.defaultBlockState());
+                if (VoxelShapes.joinIsNotEmpty(state.getCollisionShape(reader, BlockPos.ZERO),
                         vanilla.getCollisionShape(new Neighbours(vanilla), BlockPos.ZERO), IBooleanFunction.NOT_SAME)) {
                     collisionMismatches++;
                 }
             }
-            boolean cutout = RenderTypeLookup.canRenderInLayer(block.getDefaultState(), RenderType.getCutoutMipped());
+            boolean cutout = RenderTypeLookup.canRenderInLayer(block.defaultBlockState(), RenderType.cutoutMipped());
             boolean passed = cutout && solidStates == 0 && hiddenFaces == 0 && collisionMismatches == 0;
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("states", states);
@@ -101,9 +100,9 @@ final class CutoutOcclusionChecks {
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static BlockState copyProperties(BlockState from, BlockState to) {
-        for (IProperty property : to.getProperties()) {
-            IProperty source = from.getBlock().getStateContainer().getProperty(property.getName());
-            if (source != null) to = to.with(property, from.get(source));
+        for (Property property : to.getProperties()) {
+            Property source = from.getBlock().getStateDefinition().getProperty(property.getName());
+            if (source != null) to = to.setValue(property, from.getValue(source));
         }
         return to;
     }

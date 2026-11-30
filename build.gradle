@@ -49,7 +49,7 @@ def prepareProbeClasses = tasks.register('prepareProbeClasses', Sync) {
     into probeClasses
 }
 
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.compilerArgs.addAll(['-Xmaxerrs', '1000']) }
 
 def compileMiningLevelChecks = tasks.register('compileMiningLevelChecks', JavaCompile) {
     dependsOn 'classes'
@@ -88,6 +88,7 @@ def prepareRunClasses = tasks.register('prepareForgeRunModClasses', Sync) {
 
 minecraft {
     mappings channel: mapping_channel, version: mapping_version
+    if (gradle.startParameter.offline) mavenizerArguments.add('--offline')
     runs {
         configureEach {
             mainClass = 'net.minecraftforge.userdev.LaunchTesting'
@@ -233,7 +234,7 @@ tasks.named('genEclipseRuns') { dependsOn 'configureEclipseBuildship' }
 
 tasks.named('eclipse') { dependsOn 'genEclipseRuns' }
 
-// Compatibility profiles are generated for available 1.15 add-ons only.
+// Compatibility profiles are generated for available 1.16.5 add-ons only.
 
 def baseMetalsModule = 'BaseMetals'
 def baseMetalsCoordinate = "zone.moddev.mc.basemetals:${baseMetalsModule}:${basemetals_version}"
@@ -247,7 +248,8 @@ def localBasePin = useLocalBaseMetals && localBasePinFile.isFile()
         ? new groovy.json.JsonSlurper().parse(localBasePinFile) : [:]
 if (useLocalBaseMetals && localBasePin.isEmpty()) throw new GradleException('Run pinLocalBaseMetals first')
 def oreSpawnCoordinate = "zone.moddev.mc.orespawn:OreSpawn:${orespawn_version}"
-def dependencyMirror = providers.gradleProperty('dependencyMirror').orElse('https://maven.moddev.zone/releases')
+def dependencyMirror = providers.gradleProperty('dependencyMirror').orElse(file('.gradle/release-dependencies').isDirectory()
+        ? '.gradle/release-dependencies' : 'https://maven.moddev.zone/releases')
 repositories {
     minecraft.mavenizer(it)
     maven fg.forgeMaven
@@ -303,7 +305,7 @@ tasks.register('verifyReleaseDependencies') {
             }
         }
         if (digest.digest().encodeHex().toString() != orespawn_sha256) {
-            throw new GradleException('OreSpawn 1.15.2 release checksum mismatch')
+            throw new GradleException('OreSpawn 1.16.5 release checksum mismatch')
         }
     }
 }
@@ -313,7 +315,7 @@ tasks.register('pinLocalBaseMetals') {
     group = 'development'
     description = 'Pins already-built sibling Base Metals jars for local testing.'
     doLast {
-        File checkout = file(providers.gradleProperty('baseMetalsCheckout').orElse('../../BaseMetals 115/BaseMetals').get()).canonicalFile
+        File checkout = file(providers.gradleProperty('baseMetalsCheckout').orElse('../../BaseMetals 116/BaseMetals').get()).canonicalFile
         def pins = [version: basemetals_version.toString()]
         ['publishedJar': "build/libs/BaseMetals-${basemetals_version}.jar",
          'mappedJar': "build/libs-dev/BaseMetals-${basemetals_version}-deobf.jar"].each { key, path ->
@@ -375,7 +377,7 @@ eclipse.synchronizationTasks 'generateCompatibilityRuns'
 
 ext.compatibilityBaseFiles = { [mapped: configurations.baseMetalsDevelopment.singleFile,
         version: basemetals_version.toString()] }
-apply from: 'gradle/eclipse-compatibility-115.gradle'
+apply from: 'gradle/eclipse-compatibility-116.gradle'
 
 tasks.register('verifyEclipseProductionClasspath') {
     group = 'verification'
@@ -537,8 +539,6 @@ tasks.register('runPackagedProbeServer', Exec) {
     }
 }
 
-// Uses the published OreSpawn release directly.
-
-apply from: 'gradle/release-115.gradle'
+apply from: 'gradle/release-116.gradle'
 
 apply from: 'gradle/normalize-javadoc-trees.gradle'

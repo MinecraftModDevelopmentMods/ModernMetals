@@ -47,7 +47,7 @@ final class LegacyDoorStates {
             }
         }
         for (Section section : byY.values()) {
-            if (section.changed) section.nbt.putLongArray("BlockStates", section.bits.getBackingLongArray());
+            if (section.changed) section.nbt.putLongArray("BlockStates", section.bits.getRaw());
         }
     }
 
@@ -81,7 +81,7 @@ final class LegacyDoorStates {
             hasDoor = foundDoor;
         }
 
-        CompoundNBT get(int index) { return palette.getCompound(bits.getAt(index)); }
+        CompoundNBT get(int index) { return palette.getCompound(bits.get(index)); }
 
         void set(int index, CompoundNBT state) {
             if (state.equals(get(index))) return;
@@ -91,13 +91,13 @@ final class LegacyDoorStates {
                 palette.add(state);
                 entries.put(state, entry);
                 int width = bitsNeeded(palette.size());
-                if (width != bits.bitsPerEntry()) {
+                if (width != bitsNeeded(entry)) {
                     BitArray expanded = new BitArray(width, SECTION_SIZE);
-                    for (int i = 0; i < SECTION_SIZE; i++) expanded.setAt(i, bits.getAt(i));
+                    for (int i = 0; i < SECTION_SIZE; i++) expanded.set(i, bits.get(i));
                     bits = expanded;
                 }
             }
-            bits.setAt(index, entry);
+            bits.set(index, entry);
             changed = true;
         }
 

@@ -9,7 +9,7 @@ const content = fs.readFileSync(path.join(source, 'content/ModContent.java'), 'u
 
 test('network channel creation waits for the sequential setup queue', () => {
   assert.ok(!mod.includes('        ContentModeNetwork.register();'));
-  assert.ok(mod.includes('DeferredWorkQueue.runLater(ContentModeNetwork::register);'));
+  assert.ok(mod.includes('event.enqueueWork(ContentModeNetwork::register);'));
 });
 
 test('parallel mod construction does not register fluids', () => {

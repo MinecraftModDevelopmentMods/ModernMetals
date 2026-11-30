@@ -16,7 +16,7 @@ public final class RegistryHandle<T> implements Supplier<T> {
         return id;
     }
 
-    public void bind(T registeredValue) {
+    public void setKey(T registeredValue) {
         if (value != null) {
             throw new IllegalStateException("Registry handle already bound: " + id);
         }
